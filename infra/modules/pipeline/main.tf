@@ -54,13 +54,25 @@ locals {
   # another entry per bucket here, not as a separate _iam_member resource --
   # an _iam_member beside an authoritative policy would be removed on the
   # next apply.
+  #
+  # Members are written in full ("serviceAccount:...", "projectOwner:...").
   bucket_bindings = {
     for key in keys(local.buckets) : key => {
+      # The one default binding that has to stay. The basic role roles/owner
+      # holds no storage.buckets.get, .update, .getIamPolicy or .setIamPolicy:
+      # a project's owners manage a bucket only through this binding, and
+      # without it they can't even read the bucket's settings, so a plan or
+      # apply run by an owner fails with 403 (seen in staging). It lets an
+      # owner list, add and delete objects, as deleting the bucket would, but
+      # not read one: it has no storage.objects.get. projectEditor, which the
+      # default also names here, is left out.
+      "roles/storage.legacyBucketOwner" = ["projectOwner:${var.project_id}"]
+
       # roles/storage.objectUser, not a narrower role: on uploads the worker
       # reads and deletes the original; on clips/output a retried job
       # overwrites its own earlier objects, and overwriting needs delete as
       # well as create.
-      "roles/storage.objectUser" = [var.worker_runtime_sa_email]
+      "roles/storage.objectUser" = ["serviceAccount:${var.worker_runtime_sa_email}"]
     }
   }
 
@@ -104,7 +116,8 @@ resource "google_storage_bucket" "this" {
 }
 
 # Authoritative on purpose (see local.bucket_bindings above): replaces the
-# bucket's default bindings, leaving only the roles declared here. No grant
+# bucket's default bindings, leaving only the roles declared here, of which
+# one is the owners' own, kept so the bucket stays manageable. No grant
 # for the API's identity in this task: V3b adds its own entry per bucket to
 # local.bucket_bindings, inside this same policy.
 data "google_iam_policy" "bucket" {
@@ -117,7 +130,7 @@ data "google_iam_policy" "bucket" {
       # People named for testing are part of this policy; a grant made by
       # hand beside it would be removed by the next apply.
       members = concat(
-        [for member in binding.value : "serviceAccount:${member}"],
+        binding.value,
         binding.key == local.test_role ? var.test_members : [],
       )
     }

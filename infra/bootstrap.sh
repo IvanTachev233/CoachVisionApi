@@ -171,6 +171,16 @@ echo "Bootstrapping OpenTofu for $ENVIRONMENT in $PROJECT."
 
 run gcloud services enable "${apis[@]}" --project="$PROJECT"
 
+# Cloud Storage's own service agent is only made when something first asks for
+# it. OpenTofu grants it publish on the upload topic; made in the same apply,
+# it isn't known to IAM yet and the grant fails ("does not exist", seen in
+# staging). Asking for it here makes it long before any apply.
+if [ "$DRY_RUN" = true ]; then
+  run gcloud storage service-agent --project="$PROJECT"
+else
+  gcloud storage service-agent --project="$PROJECT" >/dev/null
+fi
+
 if exists gcloud storage buckets describe "gs://$bucket"; then
   echo "Bucket gs://$bucket exists; versioning and lifecycle are re-applied."
 else
