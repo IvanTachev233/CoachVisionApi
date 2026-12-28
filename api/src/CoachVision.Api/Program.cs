@@ -1,5 +1,6 @@
 using CoachVision.Api.Endpoints;
 using CoachVision.Api.Logging;
+using CoachVision.Api.Media;
 using CoachVision.Api.Security;
 using CoachVision.Data;
 using CoachVision.Data.Security;
@@ -65,6 +66,12 @@ builder.Services.AddRateLimiter(options =>
     options.OnRejected = (context, cancellationToken) => RateLimiting.OnRejectedAsync(context, cancellationToken);
 });
 
+// Cloud Storage is reached on the first request that needs a URL, not here, so the app starts (and
+// answers /health) without it.
+builder.Services.AddSingleton<IMediaStore, GcsMediaStore>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<JobsEndpoint>();
+
 var app = builder.Build();
 
 // Resolved eagerly, at startup, rather than waiting for the first request to hit the
@@ -85,6 +92,7 @@ app.UseAuthorization();
 
 var v1 = app.MapGroup("/v1").RequireAuthorization();
 
+JobsEndpoint.Map(v1);
 LabelsEndpoint.Map(v1);
 
 // An optional, generic hook: a test host registers an Action<IEndpointRouteBuilder> singleton to

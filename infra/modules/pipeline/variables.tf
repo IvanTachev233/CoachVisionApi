@@ -23,6 +23,11 @@ variable "worker_runtime_sa_email" {
   type        = string
 }
 
+variable "api_runtime_sa_email" {
+  description = "Email of the API's runtime identity (module.api.runtime_sa_email), as which upload and playback URLs are signed."
+  type        = string
+}
+
 variable "channel_display_name" {
   description = "Display name of the email notification channel module.monitoring creates in this project (var.channel_display_name passed to module.monitoring)."
   type        = string

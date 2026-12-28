@@ -94,10 +94,32 @@ namespace CoachVision.Data.Migrations
                         .HasColumnType("text[]")
                         .HasColumnName("features");
 
+                    b.Property<string>("IdempotencyKey")
+                        .HasColumnType("text")
+                        .HasColumnName("idempotency_key");
+
                     b.Property<string>("Lift")
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("lift");
+
+                    b.Property<int>("MarksUsed")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("marks_used");
+
+                    b.Property<string>("PlateJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("plate");
+
+                    b.Property<string>("RenditionJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("rendition");
+
+                    b.Property<byte[]>("RequestHash")
+                        .HasColumnType("bytea")
+                        .HasColumnName("request_hash");
 
                     b.Property<string>("SchemaVersion")
                         .IsRequired()
@@ -126,6 +148,26 @@ namespace CoachVision.Data.Migrations
                         .HasColumnType("timestamptz")
                         .HasColumnName("updated_at");
 
+                    b.Property<string>("UploadContentType")
+                        .HasColumnType("text")
+                        .HasColumnName("upload_content_type");
+
+                    b.Property<DateTime?>("UploadExpiresAtUtc")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("upload_expires_at");
+
+                    b.Property<string>("UploadMode")
+                        .HasColumnType("text")
+                        .HasColumnName("upload_mode");
+
+                    b.Property<string>("UploadSessionUrl")
+                        .HasColumnType("text")
+                        .HasColumnName("upload_session_url");
+
+                    b.Property<long?>("UploadSizeBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("upload_size_bytes");
+
                     b.Property<string>("VideoInfoJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("video_info");
@@ -135,9 +177,15 @@ namespace CoachVision.Data.Migrations
                     b.HasIndex("TenantId", "Id")
                         .IsUnique();
 
+                    b.HasIndex("TenantId", "IdempotencyKey")
+                        .IsUnique();
+
                     b.HasIndex("TenantId", "SubjectId");
 
-                    b.ToTable("jobs", (string)null);
+                    b.ToTable("jobs", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_jobs_marks_used", "marks_used BETWEEN 0 AND 3");
+                        });
                 });
 
             modelBuilder.Entity("CoachVision.Data.Entities.JobLabel", b =>

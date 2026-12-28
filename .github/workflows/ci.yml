@@ -50,7 +50,8 @@ jobs:
           api=true worker=true infra=true
           if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null; then
             changed=$(git diff --name-only "$base...$head")
-            grep -qE '^(api/|infra/deploy\.sh$|infra/ci/|\.github/workflows/ci\.yml$)' <<<"$changed" || api=false
+            # The API's tests read the OpenAPI file in contracts/.
+            grep -qE '^(api/|contracts/|infra/deploy\.sh$|infra/ci/|\.github/workflows/ci\.yml$)' <<<"$changed" || api=false
             # The worker's tests read the raw-output schema in contracts/.
             grep -qE '^(worker/|contracts/|infra/deploy\.sh$|infra/ci/|\.github/workflows/ci\.yml$)' <<<"$changed" || worker=false
             grep -qE '^(infra/|\.github/workflows/ci\.yml$)' <<<"$changed" || infra=false

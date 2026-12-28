@@ -1,14 +1,15 @@
 openapi: 3.1.1
 info:
   title: Vision API
-  version: 1.0.0-draft.4
+  version: 1.0.0-draft.5
   summary: Lift video analysis for apps that track strength training.
   description: |
     Vision analyses short lift videos and returns bar path, bar velocity,
     rep count and verification checks, each with a confidence or an explicit
     `unanalysable` outcome with a reason.
 
-    **Draft (V0b, 2026-11-08; additions V0c, 2026-11-09; additions V0d, 2026-11-15).**
+    **Draft (V0b, 2026-11-08; additions V0c, 2026-11-09; additions V0d, 2026-11-15;
+    additions V3b, 2026-12-28).**
     Written from ADR 0017 (Vision as a product,
     LiftBig its first tenant) and its V0 decision. It moves to the Vision
     repository's `contracts/` when that repository is created (V1). The
@@ -84,7 +85,9 @@ paths:
         body within 24 hours returns the original job (and a fresh upload URL
         while it is still awaiting upload, or the same session for a
         resumable upload, so its progress is kept); the same key with a
-        different body is a `409`.
+        different body is a `409`. Once the original job no longer awaits its
+        video, the answer is a `200` with the job as it is now and no
+        `upload`.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -120,6 +123,17 @@ paths:
                     uploadMode: resumable
                   clientReference: set_48220
       responses:
+        '200':
+          description: |
+            The `Idempotency-Key` was already used for this same request, and
+            its job no longer awaits a video: the job as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+              examples:
+                completed:
+                  $ref: '#/components/examples/CompletedJob'
         '201':
           description: The job was created; upload the video to `upload.url`.
           headers:
@@ -758,6 +772,7 @@ components:
         The tenant's opaque id for one end user, so the tenant can delete all
         of that user's data. Must not be or contain personal data (no email
         address, name or phone number); a random or hashed id is expected.
+        `.` and `..` are refused.
       minLength: 1
       maxLength: 128
       pattern: '^[A-Za-z0-9._:-]+$'

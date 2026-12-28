@@ -2,8 +2,8 @@
 # Deploys a Vision image that is already in Artifact Registry to one Cloud Run service, by
 # digest (built once on main, run on staging, then promoted; nothing is built here). The service's
 # shape (CPU, memory, scaling, identity, who may call it) is OpenTofu's (infra/envs); this script
-# owns the image and the startup probe, as infra/README.md divides them. CI runs it; it can also be
-# run by hand with the deployer's rights.
+# owns the image, the startup probe and the settings, as infra/README.md divides them. CI runs it;
+# it can also be run by hand with the deployer's rights.
 
 set -euo pipefail
 
@@ -87,6 +87,19 @@ cmd=(
   --startup-probe="$probe"
   --quiet
 )
+
+# The API's settings, all of them: --set-* removes any other. Test keys work only outside
+# production. A new secret version is read by the next deploy or instance start.
+if [ "$SERVICE" = vision-api ]; then
+  case "$PROJECT" in
+    coachvision-prod) key_kind="live" ;;
+    *) key_kind="test" ;;
+  esac
+  cmd+=(
+    --set-env-vars="Vision__AcceptedKeyKind=$key_kind,Vision__UploadsBucket=$PROJECT-uploads,Vision__ClipsBucket=$PROJECT-clips"
+    --set-secrets="ConnectionStrings__VisionDb=vision-db-connection-string:latest"
+  )
+fi
 
 if [ "$DRY_RUN" = true ]; then
   printf '%q ' "${cmd[@]}"

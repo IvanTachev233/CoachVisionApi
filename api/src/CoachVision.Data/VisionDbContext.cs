@@ -98,6 +98,19 @@ public sealed class VisionDbContext(DbContextOptions<VisionDbContext> options) :
             job.Property(j => j.EquipmentJson).HasColumnName("equipment").HasColumnType("jsonb");
             job.Property(j => j.VideoInfoJson).HasColumnName("video_info").HasColumnType("jsonb");
             job.Property(j => j.FailureJson).HasColumnName("failure").HasColumnType("jsonb");
+            job.Property(j => j.UploadContentType).HasColumnName("upload_content_type");
+            job.Property(j => j.UploadSizeBytes).HasColumnName("upload_size_bytes");
+            job.Property(j => j.UploadMode).HasColumnName("upload_mode");
+            job.Property(j => j.UploadSessionUrl).HasColumnName("upload_session_url");
+            job.Property(j => j.UploadExpiresAtUtc).HasColumnName("upload_expires_at").HasColumnType("timestamptz");
+            job.Property(j => j.IdempotencyKey).HasColumnName("idempotency_key");
+            job.Property(j => j.RequestHash).HasColumnName("request_hash").HasColumnType("bytea");
+            job.Property(j => j.RenditionJson).HasColumnName("rendition").HasColumnType("jsonb");
+            job.Property(j => j.PlateJson).HasColumnName("plate").HasColumnType("jsonb");
+            job.Property(j => j.MarksUsed).HasColumnName("marks_used").HasDefaultValue(0).IsRequired();
+            job.ToTable(t => t.HasCheckConstraint("CK_jobs_marks_used", "marks_used BETWEEN 0 AND 3"));
+            // One job per key and tenant; jobs without a key don't collide (NULLs are distinct).
+            job.HasIndex(j => new { j.TenantId, j.IdempotencyKey }).IsUnique();
             job.HasIndex(j => new { j.TenantId, j.SubjectId });
             // The target of every tenant-owned table's composite foreign key below: a row can
             // name a job of its own tenant only, never another tenant's, enforced by Postgres
