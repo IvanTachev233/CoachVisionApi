@@ -50,14 +50,13 @@ locals {
   # the three media buckets with exactly the bindings here; after apply the
   # project's owners no longer read these objects by default: someone who
   # needs access for testing is named in var.test_members, which is part of
-  # the policy, so an apply keeps it. V3b adds the API's bucket bindings as
-  # another entry per bucket here, not as a separate _iam_member resource --
-  # an _iam_member beside an authoritative policy would be removed on the
-  # next apply.
+  # the policy, so an apply keeps it. Every other grant belongs here too, not in
+  # a separate _iam_member resource: beside an authoritative policy the next
+  # apply would remove it.
   #
   # Members are written in full ("serviceAccount:...", "projectOwner:...").
   bucket_bindings = {
-    for key in keys(local.buckets) : key => {
+    for key in keys(local.buckets) : key => merge(lookup(local.api_bindings, key, {}), {
       # The one default binding that has to stay. The basic role roles/owner
       # holds no storage.buckets.get, .update, .getIamPolicy or .setIamPolicy:
       # a project's owners manage a bucket only through this binding, and
@@ -73,7 +72,17 @@ locals {
       # overwrites its own earlier objects, and overwriting needs delete as
       # well as create.
       "roles/storage.objectUser" = ["serviceAccount:${var.worker_runtime_sa_email}"]
-    }
+    })
+  }
+
+  # What the API's identity may do, and so the most any URL it signs can do
+  # (V3b). On uploads it creates objects: it can't read a video, nor replace
+  # or delete one, which would need storage.objects.delete. On clips it reads
+  # an object by its name, for playback, and can't list the bucket. On output
+  # it does nothing.
+  api_bindings = {
+    uploads = { "roles/storage.objectCreator" = ["serviceAccount:${var.api_runtime_sa_email}"] }
+    clips   = { "roles/storage.legacyObjectReader" = ["serviceAccount:${var.api_runtime_sa_email}"] }
   }
 
   # The role var.test_members get on every media bucket: read, write and
@@ -117,9 +126,7 @@ resource "google_storage_bucket" "this" {
 
 # Authoritative on purpose (see local.bucket_bindings above): replaces the
 # bucket's default bindings, leaving only the roles declared here, of which
-# one is the owners' own, kept so the bucket stays manageable. No grant
-# for the API's identity in this task: V3b adds its own entry per bucket to
-# local.bucket_bindings, inside this same policy.
+# one is the owners' own, kept so the bucket stays manageable.
 data "google_iam_policy" "bucket" {
   for_each = local.bucket_bindings
 

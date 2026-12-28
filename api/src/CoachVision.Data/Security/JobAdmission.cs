@@ -29,10 +29,9 @@ public sealed record JobAdmissionResult(JobAdmissionOutcome Outcome, long? Limit
 ///
 /// The caller must run this check and the job insert in one transaction, under one tenant scope:
 /// two simultaneous create-job calls that each read "4 of 5 concurrent jobs used" before either
-/// inserts would otherwise both be admitted, going over the limit. A row lock that serialises per
-/// tenant (for example a <c>SELECT ... FOR UPDATE</c> on the tenant's own <c>tenant_limits</c> row,
-/// taken before the count) closes that race, the same way the rotation trigger on <c>api_keys</c>
-/// closes the equivalent one for issuing a key.
+/// inserts would otherwise both be admitted, going over the limit. The lock that prevents it is
+/// <c>Jobs.JobStore.LockCreationAsync</c>, taken before this check, the same way the rotation
+/// trigger on <c>api_keys</c> closes the equivalent race for issuing a key.
 /// </summary>
 public static class JobAdmission
 {

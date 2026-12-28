@@ -99,6 +99,15 @@ module "github_ci" {
 }
 
 # The module covers one runtime identity; the deployer attaches the worker's too.
+# The API has no key of its own: it signs upload and playback URLs through the
+# IAM API as itself, which takes this role on its own identity (V3b). It gains
+# nothing else by it: whoever acts as this identity already has its access.
+resource "google_service_account_iam_member" "api_signs_as_itself" {
+  service_account_id = module.api.runtime_sa_name
+  role               = "roles/iam.serviceAccountTokenCreator"
+  member             = "serviceAccount:${module.api.runtime_sa_email}"
+}
+
 resource "google_service_account_iam_member" "deployer_acts_as_worker" {
   service_account_id = module.worker.runtime_sa_name
   role               = "roles/iam.serviceAccountUser"
@@ -223,6 +232,7 @@ module "pipeline" {
   worker_uri              = module.worker.uri
   worker_service_name     = "vision-worker"
   worker_runtime_sa_email = module.worker.runtime_sa_email
+  api_runtime_sa_email    = module.api.runtime_sa_email
   channel_display_name    = "Vision production"
   environment             = "production"
   test_members            = compact([for member in split(",", replace(var.media_test_members_production, "\n", ",")) : trimspace(member)])

@@ -9,9 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CoachVision.Api.Endpoints;
 
 /// <summary>
-/// `POST /v1/jobs/{jobId}/labels` (contract: `labelJob`): the first real endpoint on the `/v1`
-/// group — jobs aren't created through the API yet, so tests seed a job directly in the
-/// database, the same way the admission-pipeline tests do through the test-only endpoints.
+/// `POST /v1/jobs/{jobId}/labels` (contract: `labelJob`).
 ///
 /// The body is parsed by hand, not bound to a record, because the contract's validation rules
 /// (unknown property, unknown enum value, `reason` only with `incorrect`, unknown `reason`) need

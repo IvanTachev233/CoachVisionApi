@@ -19,7 +19,7 @@ public static class VisionProblem
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    public static async Task WriteAsync(HttpContext context, int status, string type, string title, string code, string? detail = null, CancellationToken cancellationToken = default)
+    public static async Task WriteAsync(HttpContext context, int status, string type, string title, string code, string? detail = null, CancellationToken cancellationToken = default, IReadOnlyList<FieldError>? errors = null)
     {
         context.Response.StatusCode = status;
         context.Response.ContentType = "application/problem+json";
@@ -30,6 +30,7 @@ public static class VisionProblem
             status,
             code,
             detail,
+            errors,
         };
         await context.Response.WriteAsync(JsonSerializer.Serialize(body, SerializerOptions), cancellationToken);
     }
@@ -53,6 +54,18 @@ public static class VisionProblem
     public static Task WriteInvalidRequestAsync(HttpContext context, string? detail = null, CancellationToken cancellationToken = default) =>
         WriteAsync(context, StatusCodes.Status400BadRequest, "invalid-request", "Invalid request", "invalid_request", detail, cancellationToken);
 
+    /// <summary>The same `400`, naming every field that is wrong; <c>detail</c> repeats the first.</summary>
+    public static Task WriteInvalidFieldsAsync(HttpContext context, IReadOnlyList<FieldError> errors, CancellationToken cancellationToken = default) =>
+        WriteAsync(context, StatusCodes.Status400BadRequest, "invalid-request", "Invalid request", "invalid_request", $"{errors[0].Pointer}: {errors[0].Detail}", cancellationToken, errors);
+
+    /// <summary>The `Idempotency-Key` was already used with a different body (`409`).</summary>
+    public static Task WriteIdempotencyConflictAsync(HttpContext context, CancellationToken cancellationToken = default) =>
+        WriteAsync(context, StatusCodes.Status409Conflict, "idempotency-conflict", "Idempotency key reused", "idempotency_conflict", cancellationToken: cancellationToken);
+
+    /// <summary>A media type Vision doesn't read (`422`).</summary>
+    public static Task WriteUnsupportedVideoAsync(HttpContext context, CancellationToken cancellationToken = default) =>
+        WriteAsync(context, StatusCodes.Status422UnprocessableEntity, "unsupported-video", "Unsupported video type", "unsupported_video", "Use video/mp4 or video/quicktime.", cancellationToken);
+
     /// <summary>The job exists (for this tenant) but isn't `completed`, so there is no result to
     /// label yet (`409`).</summary>
     public static Task WriteJobNotCompletedAsync(HttpContext context, CancellationToken cancellationToken = default) =>
@@ -74,3 +87,8 @@ public static class VisionProblem
     public static Task WriteServiceUnavailableAsync(HttpContext context, CancellationToken cancellationToken = default) =>
         WriteAsync(context, StatusCodes.Status503ServiceUnavailable, "service-unavailable", "Service unavailable", "service_unavailable", cancellationToken: cancellationToken);
 }
+
+/// <summary>One invalid field of a request body (contract: <c>Problem.errors</c>).</summary>
+/// <param name="Pointer">JSON Pointer to the field.</param>
+/// <param name="Detail">What is wrong with it.</param>
+public sealed record FieldError(string Pointer, string Detail);

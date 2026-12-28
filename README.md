@@ -66,6 +66,24 @@ has-pending-model-changes`, exits non-zero on a model change with no matching mi
 test` already exercises both, against a disposable Postgres container
 (`CoachVision.Data.Tests`, Testcontainers; Docker must be running locally).
 
+### Jobs and uploads
+
+`POST /v1/jobs` creates a job and returns the URL its video goes to; `GET /v1/jobs/{jobId}` reads
+it back. The video goes straight to Cloud Storage. Settings, which `infra/deploy.sh` gives the
+deployed API:
+
+| Setting | What |
+| --- | --- |
+| `ConnectionStrings:VisionDb` | The database, as `vision_api_runtime` |
+| `Vision:AcceptedKeyKind` | `live` or `test`, see below |
+| `Vision:UploadsBucket`, `Vision:ClipsBucket` | Where originals are uploaded and stored videos are read |
+
+URLs are signed through Google's IAM API as the service's own identity. Where that isn't possible,
+such as on a developer's machine, creating a job answers `503`; the tests use a fake store.
+`api/scripts/check_uploads.py` checks a deployed API against the real bucket.
+
+Nothing applies a new migration automatically: apply it before deploying the version that needs it.
+
 ### Tenant API keys
 
 There is no admin endpoint for this; `CoachVision.Cli` is the operator tool, run with the same
