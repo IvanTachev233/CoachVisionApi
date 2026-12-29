@@ -308,6 +308,12 @@
           "xunit.v3.runner.common": "[4.0.3]"
         }
       },
+      "coachvision.cli": {
+        "type": "Project",
+        "dependencies": {
+          "CoachVision.Data": "[1.0.0, )"
+        }
+      },
       "coachvision.data": {
         "type": "Project",
         "dependencies": {

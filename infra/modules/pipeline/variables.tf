@@ -8,6 +8,11 @@ variable "region" {
   type        = string
 }
 
+variable "api_uri" {
+  description = "The API service's run.app URL (module.api.uri in the root), which the timer calls."
+  type        = string
+}
+
 variable "worker_uri" {
   description = "The worker service's run.app URL (module.worker.uri in the root)."
   type        = string

@@ -14,6 +14,7 @@ locals {
 
   apis = toset([
     "cloudresourcemanager.googleapis.com",
+    "cloudscheduler.googleapis.com",
     "iam.googleapis.com",
     "iamcredentials.googleapis.com",
     "monitoring.googleapis.com",
@@ -150,6 +151,7 @@ module "pipeline" {
 
   project_id              = local.project_id
   region                  = local.region
+  api_uri                 = module.api.uri
   worker_uri              = module.worker.uri
   worker_service_name     = "vision-worker"
   worker_runtime_sa_email = module.worker.runtime_sa_email

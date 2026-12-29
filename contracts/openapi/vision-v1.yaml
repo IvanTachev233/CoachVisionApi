@@ -519,10 +519,12 @@ webhooks:
 
         **Signature.** Each delivery has a `Vision-Signature` header,
         `t=<unix seconds>,v1=<hex>`, where `<hex>` is the HMAC-SHA256 of
-        `<t>.<raw request body>` with the tenant's webhook secret. Verify it
-        over the raw bytes before parsing, compare in constant time, and
-        reject a `t` more than 5 minutes from your clock. During a secret
-        rotation a header may carry two `v1=` values; accept either.
+        `<t>.<raw request body>` with the tenant's webhook secret. The HMAC
+        key is the UTF-8 bytes of the whole secret, its `whsec_` prefix
+        included. Verify it over the raw bytes before parsing, compare in
+        constant time, and reject a `t` more than 5 minutes from your clock.
+        During a secret rotation a header may carry two `v1=` values; accept
+        either.
 
         **Delivery.** At least once: a delivery that gets no `2xx` within 10
         seconds is retried with backoff for up to 24 hours, so deduplicate on

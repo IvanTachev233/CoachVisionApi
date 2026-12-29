@@ -4,6 +4,7 @@ using CoachVision.Analysis;
 using CoachVision.Api.Jobs;
 using CoachVision.Api.Media;
 using CoachVision.Api.Security;
+using CoachVision.Api.Webhooks;
 using CoachVision.Data;
 using CoachVision.Data.Entities;
 using CoachVision.Data.Jobs;
@@ -17,7 +18,7 @@ namespace CoachVision.Api.Endpoints;
 /// upload's object name says which job it is; each call answers with where that job stands, so
 /// any of them can be repeated, in any order, without a second result.
 /// </summary>
-public sealed class WorkerEndpoint(VisionDbContext db, TimeProvider time, ILogger<WorkerEndpoint> logger)
+public sealed class WorkerEndpoint(VisionDbContext db, WebhookSender webhooks, TimeProvider time, ILogger<WorkerEndpoint> logger)
 {
     private static readonly JsonSerializerOptions AnswerOptions = new()
     {
@@ -36,7 +37,7 @@ public sealed class WorkerEndpoint(VisionDbContext db, TimeProvider time, ILogge
     public static void Map(IEndpointRouteBuilder app)
     {
         // Not counted by the rate limiter: it puts every caller without a tenant's key together, at 20 a minute.
-        var worker = app.MapGroup("/internal/worker").RequireAuthorization(WorkerAuthentication.PolicyName).DisableRateLimiting();
+        var worker = app.MapGroup("/internal/worker").RequireAuthorization(ServiceAuthentication.WorkerPolicyName).DisableRateLimiting();
         Map<ArrivedCall>(worker, "/arrived", (endpoint, call, cancellationToken) => endpoint.ArrivedAsync(call, cancellationToken));
         Map<ProcessingCall>(worker, "/processing", (endpoint, call, cancellationToken) => endpoint.ProcessingAsync(call, cancellationToken));
         Map<OutcomeCall>(worker, "/outcome", (endpoint, call, cancellationToken) => endpoint.OutcomeAsync(call, cancellationToken));
@@ -122,6 +123,12 @@ public sealed class WorkerEndpoint(VisionDbContext db, TimeProvider time, ILogge
         if (after.Status != job.Status)
         {
             logger.LogInformation("Job {JobId} went from {Before} to {After}.", job.Id, job.Status, after.Status);
+
+            if (after.Status is "completed" or "failed")
+            {
+                // Within this call, since Cloud Run gives no CPU after the answer.
+                await webhooks.SendForJobAsync(tenantId, jobId, cancellationToken);
+            }
         }
 
         return Instruction.For(after, limits);

@@ -1,5 +1,5 @@
 # Media storage and the upload job queue: buckets, the Cloud Storage ->
-# Pub/Sub -> worker path, and its alerts (V3a).
+# Pub/Sub -> worker path, and its alerts (V3a); and the API's timer (V2b).
 #
 # Row V3a says "Eventarc", but an Eventarc trigger creates and manages its own
 # Pub/Sub subscription (the provider documents transport.pubsub.subscription as
@@ -288,6 +288,49 @@ resource "google_pubsub_subscription_iam_member" "dead_letter_forwarder" {
   subscription = google_pubsub_subscription.worker.name
   role         = "roles/pubsub.subscriber"
   member       = "serviceAccount:service-${data.google_project.this.number}@gcp-sa-pubsub.iam.gserviceaccount.com"
+}
+
+# --- Timer: Cloud Scheduler -> API -------------------------------------------
+# Fails overdue uploads and stalled jobs nobody asks about, and sends the
+# webhooks that are due (TimerEndpoint in the API).
+
+# A dedicated identity that only the API's timer endpoint lets in
+# (Vision__TimerIdentity in infra/deploy.sh). It needs no role: the API is
+# public, and checks the token itself.
+resource "google_service_account" "timer" {
+  project      = var.project_id
+  account_id   = "vision-timer"
+  display_name = "vision-timer"
+  description  = "Signs Cloud Scheduler's calls to vision-api's timer endpoint; no permissions"
+}
+
+resource "google_cloud_scheduler_job" "timer" {
+  project     = var.project_id
+  region      = var.region
+  name        = "vision-timer"
+  description = "Ends overdue jobs and sends due webhooks"
+
+  # Not more often: Neon's free plan suspends the database after 5 idle
+  # minutes and has 100 compute hours a month, which a call every minute
+  # would use up.
+  schedule  = "*/15 * * * *"
+  time_zone = "Etc/UTC"
+
+  # Longer than a tick works (2 minutes and one last 10-second send, WorkLimit
+  # in TimerEndpoint), shorter than the API's request timeout (300s).
+  attempt_deadline = "180s"
+
+  http_target {
+    http_method = "POST"
+    uri         = "${var.api_uri}/internal/timer/tick"
+
+    # The audience has to be what the API expects (Vision__WorkerAudience in
+    # infra/deploy.sh): its own URL.
+    oidc_token {
+      service_account_email = google_service_account.timer.email
+      audience              = var.api_uri
+    }
+  }
 }
 
 # --- Alerts ----------------------------------------------------------------

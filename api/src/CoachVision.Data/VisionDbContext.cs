@@ -28,6 +28,10 @@ public sealed class VisionDbContext(DbContextOptions<VisionDbContext> options) :
 
     public DbSet<JobLabel> Labels => Set<JobLabel>();
 
+    public DbSet<WebhookEndpoint> WebhookEndpoints => Set<WebhookEndpoint>();
+
+    public DbSet<WebhookDelivery> WebhookDeliveries => Set<WebhookDelivery>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Tenant>(tenant =>
@@ -112,6 +116,9 @@ public sealed class VisionDbContext(DbContextOptions<VisionDbContext> options) :
             // One job per key and tenant; jobs without a key don't collide (NULLs are distinct).
             job.HasIndex(j => new { j.TenantId, j.IdempotencyKey }).IsUnique();
             job.HasIndex(j => new { j.TenantId, j.SubjectId });
+            // What the timer looks for across tenants (tenants_with_due_work): few jobs at a time.
+            job.HasIndex(j => j.UploadExpiresAtUtc).HasFilter("status = 'awaiting_upload'");
+            job.HasIndex(j => j.UpdatedAtUtc).HasFilter("status IN ('queued', 'processing')");
             // The target of every tenant-owned table's composite foreign key below: a row can
             // name a job of its own tenant only, never another tenant's, enforced by Postgres
             // (not application code) at insert and update time.
@@ -192,6 +199,50 @@ public sealed class VisionDbContext(DbContextOptions<VisionDbContext> options) :
                 .HasOne<Job>()
                 .WithMany()
                 .HasForeignKey(l => new { l.TenantId, l.JobId })
+                .HasPrincipalKey(j => new { j.TenantId, j.Id })
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<WebhookEndpoint>(endpoint =>
+        {
+            endpoint.ToTable("webhook_endpoints");
+            endpoint.HasKey(e => e.TenantId);
+            endpoint.Property(e => e.TenantId).HasColumnName("tenant_id");
+            endpoint.Property(e => e.Url).HasColumnName("url").IsRequired();
+            endpoint.Property(e => e.Secret).HasColumnName("secret").IsRequired();
+            endpoint.Property(e => e.NextSecret).HasColumnName("next_secret");
+            endpoint.Property(e => e.CreatedAtUtc).HasColumnName("created_at").HasColumnType("timestamptz").IsRequired();
+            endpoint.Property(e => e.UpdatedAtUtc).HasColumnName("updated_at").HasColumnType("timestamptz").IsRequired();
+            endpoint.ToTable(t => t.HasCheckConstraint("CK_webhook_endpoints_url", "url LIKE 'https://%'"));
+            endpoint.HasOne<Tenant>().WithOne().HasForeignKey<WebhookEndpoint>(e => e.TenantId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<WebhookDelivery>(delivery =>
+        {
+            delivery.ToTable("webhook_deliveries");
+            delivery.HasKey(d => d.Id);
+            delivery.Property(d => d.Id).HasColumnName("id");
+            delivery.Property(d => d.TenantId).HasColumnName("tenant_id").IsRequired();
+            delivery.Property(d => d.JobId).HasColumnName("job_id").IsRequired();
+            delivery.Property(d => d.Type).HasColumnName("type").IsRequired();
+            delivery.Property(d => d.Body).HasColumnName("body").IsRequired();
+            delivery.Property(d => d.CreatedAtUtc).HasColumnName("created_at").HasColumnType("timestamptz").IsRequired();
+            delivery.Property(d => d.Attempts).HasColumnName("attempts").IsRequired();
+            delivery.Property(d => d.NextAttemptAtUtc).HasColumnName("next_attempt_at").HasColumnType("timestamptz").IsRequired();
+            delivery.Property(d => d.DeliveredAtUtc).HasColumnName("delivered_at").HasColumnType("timestamptz");
+            delivery.Property(d => d.GaveUpAtUtc).HasColumnName("gave_up_at").HasColumnType("timestamptz");
+            delivery.Property(d => d.LastStatus).HasColumnName("last_status");
+            delivery.Property(d => d.LastError).HasColumnName("last_error");
+            delivery.ToTable(t => t.HasCheckConstraint("CK_webhook_deliveries_type", "type IN ('job.completed', 'job.failed')"));
+            // The events still to be sent, which are few beside those that were.
+            delivery.HasIndex(d => new { d.TenantId, d.NextAttemptAtUtc }).HasFilter("delivered_at IS NULL AND gave_up_at IS NULL");
+            // Not unique: a marked re-analysis (V3e) ends the same job again. One event per ending is
+            // JobStore's: it writes one only when its own update ended the job.
+            delivery.HasIndex(d => new { d.TenantId, d.JobId });
+            delivery
+                .HasOne<Job>()
+                .WithMany()
+                .HasForeignKey(d => new { d.TenantId, d.JobId })
                 .HasPrincipalKey(j => new { j.TenantId, j.Id })
                 .OnDelete(DeleteBehavior.Cascade);
         });

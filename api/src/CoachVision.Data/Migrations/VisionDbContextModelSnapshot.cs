@@ -174,6 +174,12 @@ namespace CoachVision.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("UpdatedAtUtc")
+                        .HasFilter("status IN ('queued', 'processing')");
+
+                    b.HasIndex("UploadExpiresAtUtc")
+                        .HasFilter("status = 'awaiting_upload'");
+
                     b.HasIndex("TenantId", "Id")
                         .IsUnique();
 
@@ -376,6 +382,108 @@ namespace CoachVision.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CoachVision.Data.Entities.WebhookDelivery", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("text")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("body");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("DeliveredAtUtc")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("delivered_at");
+
+                    b.Property<DateTime?>("GaveUpAtUtc")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("gave_up_at");
+
+                    b.Property<string>("JobId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("job_id");
+
+                    b.Property<string>("LastError")
+                        .HasColumnType("text")
+                        .HasColumnName("last_error");
+
+                    b.Property<int?>("LastStatus")
+                        .HasColumnType("integer")
+                        .HasColumnName("last_status");
+
+                    b.Property<DateTime>("NextAttemptAtUtc")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("next_attempt_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("type");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "JobId");
+
+                    b.HasIndex("TenantId", "NextAttemptAtUtc")
+                        .HasFilter("delivered_at IS NULL AND gave_up_at IS NULL");
+
+                    b.ToTable("webhook_deliveries", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_webhook_deliveries_type", "type IN ('job.completed', 'job.failed')");
+                        });
+                });
+
+            modelBuilder.Entity("CoachVision.Data.Entities.WebhookEndpoint", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("NextSecret")
+                        .HasColumnType("text")
+                        .HasColumnName("next_secret");
+
+                    b.Property<string>("Secret")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("secret");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("Url")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("url");
+
+                    b.HasKey("TenantId");
+
+                    b.ToTable("webhook_endpoints", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_webhook_endpoints_url", "url LIKE 'https://%'");
+                        });
+                });
+
             modelBuilder.Entity("CoachVision.Data.Entities.ApiKey", b =>
                 {
                     b.HasOne("CoachVision.Data.Entities.Tenant", null)
@@ -436,6 +544,25 @@ namespace CoachVision.Data.Migrations
                         .HasForeignKey("TenantId", "JobId")
                         .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("CoachVision.Data.Entities.WebhookDelivery", b =>
+                {
+                    b.HasOne("CoachVision.Data.Entities.Job", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "JobId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CoachVision.Data.Entities.WebhookEndpoint", b =>
+                {
+                    b.HasOne("CoachVision.Data.Entities.Tenant", null)
+                        .WithOne()
+                        .HasForeignKey("CoachVision.Data.Entities.WebhookEndpoint", "TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 #pragma warning restore 612, 618
         }

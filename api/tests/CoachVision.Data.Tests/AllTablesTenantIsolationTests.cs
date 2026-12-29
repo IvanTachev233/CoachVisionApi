@@ -19,6 +19,7 @@ public sealed class AllTablesTenantIsolationTests(VisionPostgresFixture fixture)
     [InlineData("results")]
     [InlineData("usage")]
     [InlineData("job_labels")]
+    [InlineData("webhook_deliveries")]
     public async Task Tenant_A_cannot_read_update_delete_or_insert_into_tenant_Bs_rows(string table)
     {
         await using var migrator = await fixture.OpenMigratorConnectionAsync();
@@ -77,12 +78,14 @@ public sealed class AllTablesTenantIsolationTests(VisionPostgresFixture fixture)
         await InsertResultAsync(migrator, tenantA, jobA);
         await InsertUsageAsync(migrator, tenantA, jobA);
         await InsertJobLabelAsync(migrator, tenantA, jobA);
+        await InsertWebhookEndpointAsync(migrator, tenantA);
+        await InsertWebhookDeliveryAsync(migrator, tenantA, jobA);
 
         await using var runtime = await fixture.OpenRuntimeConnectionAsync();
         await using var tx = await runtime.BeginTransactionAsync(TestContext.Current.CancellationToken);
         // Deliberately not calling SetTenantAsync.
 
-        foreach (var table in new[] { "tenants", "api_keys", "jobs", "results", "usage", "tenant_limits", "job_labels" })
+        foreach (var table in new[] { "tenants", "api_keys", "jobs", "results", "usage", "tenant_limits", "job_labels", "webhook_endpoints", "webhook_deliveries" })
         {
             await using var command = runtime.CreateCommand();
             command.CommandText = $"SELECT count(*) FROM {table}";
@@ -168,6 +171,40 @@ public sealed class AllTablesTenantIsolationTests(VisionPostgresFixture fixture)
         await tx.RollbackAsync(TestContext.Current.CancellationToken);
     }
 
+    [Fact]
+    public async Task WebhookEndpoints_table_isolation_keyed_by_tenant_id()
+    {
+        await using var migrator = await fixture.OpenMigratorConnectionAsync();
+        var tenantA = await InsertTenantAsync(migrator);
+        var tenantB = await InsertTenantAsync(migrator);
+        var tenantC = await InsertTenantAsync(migrator);
+        await InsertWebhookEndpointAsync(migrator, tenantA);
+        await InsertWebhookEndpointAsync(migrator, tenantB);
+
+        await using var runtime = await fixture.OpenRuntimeConnectionAsync();
+        await using var tx = await runtime.BeginTransactionAsync(TestContext.Current.CancellationToken);
+        await SetTenantAsync(runtime, tenantA);
+
+        Assert.Equal(1, await CountByIdAsync(runtime, "webhook_endpoints", tenantA, NpgsqlDbType.Uuid, idColumn: "tenant_id"));
+        Assert.Equal(0, await CountByIdAsync(runtime, "webhook_endpoints", tenantB, NpgsqlDbType.Uuid, idColumn: "tenant_id"));
+        Assert.Equal(0, await ExecuteAsync(runtime, "UPDATE webhook_endpoints SET url = 'https://a.invalid/' WHERE tenant_id = $1", tenantB, NpgsqlDbType.Uuid));
+        Assert.Equal(0, await ExecuteAsync(runtime, "DELETE FROM webhook_endpoints WHERE tenant_id = $1", tenantB, NpgsqlDbType.Uuid));
+
+        await RunInSavepointAsync(runtime, async () =>
+        {
+            var exception = await Assert.ThrowsAsync<PostgresException>(() => InsertWebhookEndpointAsync(runtime, tenantC));
+            Assert.Equal("42501", exception.SqlState);
+        });
+        await RunInSavepointAsync(runtime, async () =>
+        {
+            var exception = await Assert.ThrowsAsync<PostgresException>(
+                () => ExecuteAsync(runtime, "UPDATE webhook_endpoints SET tenant_id = $2 WHERE tenant_id = $1", tenantA, NpgsqlDbType.Uuid, tenantC));
+            Assert.Equal("42501", exception.SqlState);
+        });
+
+        await tx.RollbackAsync(TestContext.Current.CancellationToken);
+    }
+
     private static async Task InsertTenantLimitsAsync(NpgsqlConnection migrator, Guid tenantId)
     {
         await using var command = migrator.CreateCommand();
@@ -189,6 +226,7 @@ public sealed class AllTablesTenantIsolationTests(VisionPostgresFixture fixture)
             "results" => (NpgsqlDbType.Uuid, await InsertResultAsync(migrator, tenantA, jobA), await InsertResultAsync(migrator, tenantB, jobB)),
             "usage" => (NpgsqlDbType.Uuid, await InsertUsageAsync(migrator, tenantA, jobA), await InsertUsageAsync(migrator, tenantB, jobB)),
             "job_labels" => (NpgsqlDbType.Uuid, await InsertJobLabelAsync(migrator, tenantA, jobA), await InsertJobLabelAsync(migrator, tenantB, jobB)),
+            "webhook_deliveries" => (NpgsqlDbType.Text, await InsertWebhookDeliveryAsync(migrator, tenantA, jobA), await InsertWebhookDeliveryAsync(migrator, tenantB, jobB)),
             _ => throw new ArgumentOutOfRangeException(nameof(table), table, "unknown table"),
         };
     }
@@ -200,6 +238,7 @@ public sealed class AllTablesTenantIsolationTests(VisionPostgresFixture fixture)
         "results" => "UPDATE results SET feature = 'velocity' WHERE id = $1",
         "usage" => "UPDATE usage SET feature = 'velocity' WHERE id = $1",
         "job_labels" => "UPDATE job_labels SET assessment = 'incorrect', reason = 'wrong_lift' WHERE id = $1",
+        "webhook_deliveries" => "UPDATE webhook_deliveries SET attempts = 1 WHERE id = $1",
         _ => throw new ArgumentOutOfRangeException(nameof(table), table, "unknown table"),
     };
 
@@ -241,6 +280,9 @@ public sealed class AllTablesTenantIsolationTests(VisionPostgresFixture fixture)
                 command.Parameters.Add(new NpgsqlParameter { Value = otherTenant, NpgsqlDbType = NpgsqlDbType.Uuid });
                 command.Parameters.Add(new NpgsqlParameter { Value = otherTenantsJob, NpgsqlDbType = NpgsqlDbType.Text });
                 break;
+            case "webhook_deliveries":
+                await InsertWebhookDeliveryAsync(runtime, otherTenant, otherTenantsJob);
+                return;
             default:
                 throw new ArgumentOutOfRangeException(nameof(table), table, "unknown table");
         }
@@ -349,6 +391,27 @@ public sealed class AllTablesTenantIsolationTests(VisionPostgresFixture fixture)
         command.Parameters.Add(new NpgsqlParameter { Value = tenantId, NpgsqlDbType = NpgsqlDbType.Uuid });
         command.Parameters.Add(new NpgsqlParameter { Value = jobId, NpgsqlDbType = NpgsqlDbType.Text });
         return (Guid)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+    }
+
+    private static async Task InsertWebhookEndpointAsync(NpgsqlConnection connection, Guid tenantId)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO webhook_endpoints (tenant_id, url, secret, created_at, updated_at) VALUES ($1, 'https://tenant.invalid/', 'whsec_test', now(), now())";
+        command.Parameters.Add(new NpgsqlParameter { Value = tenantId, NpgsqlDbType = NpgsqlDbType.Uuid });
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+    }
+
+    private static async Task<string> InsertWebhookDeliveryAsync(NpgsqlConnection connection, Guid tenantId, string jobId)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO webhook_deliveries (id, tenant_id, job_id, type, body, created_at, attempts, next_attempt_at)
+            VALUES ($1, $2, $3, 'job.completed', '{}', now(), 0, now()) RETURNING id
+            """;
+        command.Parameters.Add(new NpgsqlParameter { Value = NewJobId().Replace("job_", "evt_", StringComparison.Ordinal), NpgsqlDbType = NpgsqlDbType.Text });
+        command.Parameters.Add(new NpgsqlParameter { Value = tenantId, NpgsqlDbType = NpgsqlDbType.Uuid });
+        command.Parameters.Add(new NpgsqlParameter { Value = jobId, NpgsqlDbType = NpgsqlDbType.Text });
+        return (string)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
     }
 
     private static string NewJobId() => $"job_{Guid.NewGuid():N}0000000"[..30];
