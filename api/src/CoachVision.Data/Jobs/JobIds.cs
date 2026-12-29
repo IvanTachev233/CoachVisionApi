@@ -3,14 +3,19 @@ using System.Security.Cryptography;
 namespace CoachVision.Data.Jobs;
 
 /// <summary>
-/// New job ids: "job_" and a ULID, which is 48 bits of Unix milliseconds and 80 random bits in
-/// Crockford's base 32, so ids sort by when they were made and can't be guessed.
+/// New ids of jobs ("job_") and webhook events ("evt_"): the prefix and a ULID, which is 48 bits of
+/// Unix milliseconds and 80 random bits in Crockford's base 32, so ids sort by when they were made
+/// and can't be guessed.
 /// </summary>
 public static class JobIds
 {
     private const string Alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
-    public static string New(DateTimeOffset now)
+    public static string New(DateTimeOffset now) => "job_" + Ulid(now);
+
+    public static string NewEvent(DateTimeOffset now) => "evt_" + Ulid(now);
+
+    private static string Ulid(DateTimeOffset now)
     {
         var bits = new UInt128(0, (ulong)now.ToUnixTimeMilliseconds()) << 80;
         Span<byte> random = stackalloc byte[10];
@@ -20,7 +25,7 @@ public static class JobIds
             bits |= (UInt128)value << (8 * index);
         }
 
-        return "job_" + string.Create(26, bits, static (text, rest) =>
+        return string.Create(26, bits, static (text, rest) =>
         {
             for (var i = text.Length - 1; i >= 0; i--)
             {

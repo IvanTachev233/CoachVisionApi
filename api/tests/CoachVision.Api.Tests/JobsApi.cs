@@ -4,10 +4,12 @@ using System.Text;
 using System.Text.Json.Nodes;
 using CoachVision.Api.Media;
 using CoachVision.Api.Tests.Contract;
+using CoachVision.Api.Webhooks;
 using CoachVision.Data;
 using CoachVision.Data.Entities;
 using CoachVision.Data.Security;
 using CoachVision.Data.Tenancy;
+using CoachVision.Data.Webhooks;
 using CoachVision.TestSupport;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -15,13 +17,23 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 
 namespace CoachVision.Api.Tests;
 
-/// <summary>The API with a real database and a fake Cloud Storage, plus what the job tests share.</summary>
+/// <summary>
+/// The API with a real database, a fake Cloud Storage, a clock that can be moved and a stand-in for
+/// every tenant's webhook address, plus what the job tests share.
+/// </summary>
 public sealed class JobsApi(string connectionString) : WebApplicationFactory<Program>
 {
     public FakeMediaStore Media { get; } = new();
+
+    public TestClock Clock { get; } = new();
+
+    public WebhookReceiver Webhooks { get; } = new();
+
+    public LogCapture Logs { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -30,9 +42,13 @@ public sealed class JobsApi(string connectionString) : WebApplicationFactory<Pro
         builder.UseSetting("Vision:AcceptedKeyKind", "live");
         builder.UseSetting("Vision:WorkerAudience", WorkerCalls.Audience);
         builder.UseSetting("Vision:WorkerIdentity", WorkerCalls.Identity);
+        builder.UseSetting("Vision:TimerIdentity", TimerCalls.Identity);
         builder.ConfigureTestServices(services =>
         {
             services.Replace(ServiceDescriptor.Singleton<IMediaStore>(Media));
+            services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock));
+            services.AddSingleton<ILoggerProvider>(Logs);
+            services.AddHttpClient(WebhookSender.ClientName).ConfigurePrimaryHttpMessageHandler(() => Webhooks);
             WorkerCalls.TrustTestKey(services);
         });
     }
@@ -117,6 +133,25 @@ public sealed class TestTenant(Guid id, HttpClient client, string connectionStri
     });
 
     public Task<Job> StoredJobAsync(string jobId) => ChangeJobAsync(jobId, _ => { });
+
+    /// <summary>The host its webhooks go to: one per tenant, so that tests can tell them apart.</summary>
+    public string WebhookHost => $"t{id:N}.invalid";
+
+    /// <summary>Sets the tenant's webhook and returns its secret.</summary>
+    public async Task<string> SetWebhookAsync()
+    {
+        using var db = VisionPostgresFixture.CreateContext(connectionString);
+        return (await WebhookService.SetAsync(db, id, $"https://{WebhookHost}/vision?token=in-the-query", TestContext.Current.CancellationToken))!;
+    }
+
+    public async Task<T> WebhookAsync<T>(Func<VisionDbContext, Guid, Task<T>> change)
+    {
+        using var db = VisionPostgresFixture.CreateContext(connectionString);
+        return await change(db, id);
+    }
+
+    public Task<List<WebhookDelivery>> DeliveriesAsync() =>
+        InDatabaseAsync(db => db.WebhookDeliveries.AsNoTracking().OrderBy(d => d.CreatedAtUtc).ThenBy(d => d.Id).ToListAsync());
 
     public Task<int> CountJobsAsync() => InDatabaseAsync(db => db.Jobs.CountAsync());
 

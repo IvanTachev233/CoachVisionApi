@@ -13,6 +13,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\CoachVision.Cli\CoachVision.Cli.csproj" />
     <ProjectReference Include="..\..\src\CoachVision.Data\CoachVision.Data.csproj" />
     <ProjectReference Include="..\CoachVision.TestSupport\CoachVision.TestSupport.csproj" />
   </ItemGroup>

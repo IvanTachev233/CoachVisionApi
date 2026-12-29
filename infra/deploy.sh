@@ -109,6 +109,8 @@ case "$SERVICE" in
     env_vars="Vision__AcceptedKeyKind=$key_kind,Vision__UploadsBucket=$PROJECT-uploads,Vision__ClipsBucket=$PROJECT-clips"
     # Who may report on videos: the worker's runtime identity (infra/envs).
     env_vars+=",Vision__WorkerAudience=$api_url,Vision__WorkerIdentity=vision-worker-runtime@$PROJECT.iam.gserviceaccount.com"
+    # Who may run the timer: Cloud Scheduler's identity (infra/modules/pipeline), same audience.
+    env_vars+=",Vision__TimerIdentity=vision-timer@$PROJECT.iam.gserviceaccount.com"
     cmd+=(
       --set-env-vars="$env_vars"
       --set-secrets="ConnectionStrings__VisionDb=vision-db-connection-string:latest"

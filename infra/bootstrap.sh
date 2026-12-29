@@ -99,10 +99,11 @@ done
 
 # APIs the provider calls. google_project_service takes over in OpenTofu, but
 # the first plan can't run without these. pubsub: the storage/queue roots add
-# Pub/Sub topics and subscriptions.
+# Pub/Sub topics and subscriptions; cloudscheduler: and the API's timer.
 apis=(cloudresourcemanager.googleapis.com serviceusage.googleapis.com storage.googleapis.com
   iam.googleapis.com iamcredentials.googleapis.com sts.googleapis.com run.googleapis.com
-  secretmanager.googleapis.com monitoring.googleapis.com pubsub.googleapis.com)
+  secretmanager.googleapis.com monitoring.googleapis.com pubsub.googleapis.com
+  cloudscheduler.googleapis.com)
 case "${ENVIRONMENT:-}" in
   staging)
     PROJECT=coachvision-staging
@@ -274,15 +275,16 @@ impersonation_grant "$plan_sa" ref:refs/heads/main
 # grant more); the environment's branch rule and reviewer are what guard them.
 create_sa github-tofu "Runs tofu apply from GitHub Actions in $github_environment (ADR 0024)"
 apply_roles=(roles/run.admin roles/iam.serviceAccountAdmin
-  # Project-wide actAs: the Cloud Run runtime identities and the push
-  # subscription's invoker (vision-worker-invoker) are created by this same
+  # Project-wide actAs: the Cloud Run runtime identities, the push
+  # subscription's invoker (vision-worker-invoker) and the scheduler's
+  # identity (vision-timer) are created by this same
   # identity in the same apply, so a grant scoped to one resource (as
   # LiftBig's bootstrap does for its pre-existing runtime account) can't be
   # made ahead of time here.
   roles/iam.serviceAccountUser
   roles/iam.workloadIdentityPoolAdmin roles/resourcemanager.projectIamAdmin
   roles/secretmanager.admin roles/storage.admin roles/pubsub.admin roles/monitoring.admin
-  roles/serviceusage.serviceUsageAdmin)
+  roles/cloudscheduler.admin roles/serviceusage.serviceUsageAdmin)
 [ "$ENVIRONMENT" != production ] || apply_roles+=(roles/artifactregistry.admin)
 for role in "${apply_roles[@]}"; do
   project_grant "$apply_sa" "$role"

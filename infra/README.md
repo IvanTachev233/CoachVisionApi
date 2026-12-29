@@ -19,6 +19,7 @@ This repository is public: no secrets, personal email addresses or billing ids i
 | Uptime check | `vision-api` `/health`, emails on failure | the same |
 | Buckets `<project>-uploads`, `-clips`, `-output`, `-models` | private, 7-day soft delete; originals deleted after 7 days; growth alert at 5 GiB each | the same; growth alert at 50 GiB each |
 | Upload queue | `vision-uploads` → push to `vision-worker` as `vision-worker-invoker`; 5 attempts, then `vision-uploads-dead-letter` | the same |
+| Timer | `vision-timer` calls `vision-api` every 15 minutes | the same |
 | Queue alerts | dead letters, oldest message over 10 minutes, push failures over 20% for 15 minutes | the same |
 
 ## Media storage and the upload queue
@@ -30,6 +31,18 @@ Module `modules/pipeline`, used by both roots.
 - **Access for testing:** the variable `media_test_members` in staging's root, and `media_test_members_production` in production's, is a list of people separated by commas or new lines, each written exactly as `user:name@domain`, with the `user:` prefix in lower case and no quotes or spaces (the plan refuses anything else: a group, a domain, a service account or `allUsers` could let in more than the person meant), who get `roles/storage.objectUser` on the three media buckets as part of the policy, so an apply keeps them. The addresses stay out of this repo: CI reads the repository secret `MEDIA_TEST_MEMBERS` for staging and `MEDIA_TEST_MEMBERS_PRODUCTION` for production, a local run reads `TF_VAR_media_test_members` in staging and `TF_VAR_media_test_members_production` in production: two names, so a value exported for staging is never read by production. For each root, CI and local must hold the same value, or the next apply from the other side undoes it. Empty or unset means nobody; to end the access, delete the secret and run the workflow on `main`. Production's buckets hold real users' videos: set its secret only for a test that needs it, and delete it afterwards.
 - **Upload and playback URLs:** the API has no key. It signs URLs through the IAM API as its own identity (`roles/iam.serviceAccountTokenCreator` on itself), so a URL can never do more than the two bindings above allow.
 - **Queue:** an object finished under `tenant/` in `uploads` is published to the topic `vision-uploads`; the subscription `vision-uploads-worker` pushes it to `vision-worker` at `/pubsub/uploads`, signed as `vision-worker-invoker`, the only identity allowed to call the worker. The worker's calls may take 30 minutes and wait 10 at a time in one instance, but the queue sends a message again after 10 minutes without an answer; the worker sees that the job is under way or over. A message the worker doesn't accept is retried with a growing delay and after 5 attempts goes to `vision-uploads-dead-letter`, which keeps it for 7 days. Read them with `gcloud pubsub subscriptions pull vision-uploads-dead-letter --project=<project> --limit=10`.
+- **Timer:** the Cloud Scheduler job `vision-timer` calls `POST /internal/timer/tick` on `vision-api` every 15 minutes, signed as the service account `vision-timer`, which has no role: the API is public and lets in that identity only (`Vision__TimerIdentity`). A tick ends overdue jobs and sends due webhooks. Not every minute, because that would keep the database's free plan awake all month. A call may take 180 seconds; a tick stops taking on work after 120.
+- **The timer's audience must be the service's URL in both places:** OpenTofu puts `module.api.uri` in the token, and `deploy.sh` gives the API gcloud's `status.url` as `Vision__WorkerAudience`. If they differ, every tick gets 401. Compare the two after the first apply:
+
+  ```bash
+  gcloud scheduler jobs describe vision-timer --project=<project> --location=europe-west1 --format='value(httpTarget.oidcToken.audience)'
+  ```
+
+  ```bash
+  gcloud run services describe vision-api --project=<project> --region=europe-west1 --format='value(status.url)'
+  ```
+
+- **Existing projects need `bootstrap.sh` again before the first apply with the timer:** it enables the Cloud Scheduler API and gives `github-tofu` `roles/cloudscheduler.admin`.
 - **No Eventarc:** an Eventarc trigger creates and manages its own subscription, and a dead-letter topic can only be put on it by hand afterwards. Built from its parts, the whole path is in this code.
 - **Alerts** go to the same address as the uptime check. The metric names in them are checked by Cloud Monitoring on the first apply.
 

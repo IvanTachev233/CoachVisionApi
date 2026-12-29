@@ -135,6 +135,9 @@ public sealed class TenantIsolationTests(VisionPostgresFixture fixture)
     [InlineData("results")]
     [InlineData("usage")]
     [InlineData("tenant_limits")]
+    [InlineData("job_labels")]
+    [InlineData("webhook_endpoints")]
+    [InlineData("webhook_deliveries")]
     public async Task Every_tenant_owned_table_forces_row_level_security(string table)
     {
         await using var admin = new NpgsqlConnection(fixture.MigratorConnectionString);

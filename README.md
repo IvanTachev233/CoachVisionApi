@@ -78,6 +78,7 @@ deployed API:
 | `Vision:AcceptedKeyKind` | `live` or `test`, see below |
 | `Vision:UploadsBucket`, `Vision:ClipsBucket` | Where originals are uploaded and stored videos are read |
 | `Vision:WorkerAudience`, `Vision:WorkerIdentity` | Who may report on videos, see below; with either unset, nobody |
+| `Vision:TimerIdentity` | Who may run the timer, with a token for the same audience; unset, nobody |
 
 URLs are signed through Google's IAM API as the service's own identity. Where that isn't possible,
 such as on a developer's machine, creating a job answers `503`; the tests use a fake store.
@@ -92,7 +93,31 @@ the identity in `Vision:WorkerIdentity`, with a token made for `Vision:WorkerAud
 own URL. Each of the three calls (`arrived`, `processing`, `outcome`) names the upload and is
 answered with where its job stands, so all of them can be repeated: only one outcome changes the
 job, and its results and usage are written in the same transaction. A job the worker went silent
-on for 3 hours is failed as `processing_error` when a job is next created or read.
+on for 3 hours is failed as `processing_error` when a job is next created or read, or by the timer.
+
+### Webhooks and the timer
+
+When a job ends, its event (`job.completed` or `job.failed` in the public contract) is written in
+the same transaction, if the tenant has a webhook. The first try is made within the worker's call;
+one that gets no `2xx` within 10 seconds is tried again after 5 minutes, then after twice as long
+each time up to 3 hours, and given up 24 hours after the event. Delivery is at least once: an event
+whose result couldn't be recorded is sent again.
+
+Cloud Scheduler calls `POST /internal/timer/tick` every 15 minutes, so a try can come up to that much
+later. A tick fails the overdue uploads and stalled jobs of tenants who don't ask, and sends what is
+due. It signs in as the worker does, as the identity in `Vision:TimerIdentity`.
+
+A tenant's webhook is set with the operator tool (see Tenant API keys for how to run it):
+
+| Command | What |
+| --- | --- |
+| `set-webhook <tenant-id> <https-url>` | Sets the address; makes the signing secret, and prints it once, if there is none |
+| `rotate-webhook-secret <tenant-id>` | Adds a second secret and prints it once; both sign, so the tenant can change over |
+| `retire-webhook-secret <tenant-id>` | Drops the old secret |
+| `remove-webhook <tenant-id>` | Removes the webhook and gives up the events still waiting |
+
+`api/scripts/webhook_receiver.py` is a receiver to test with: it checks each signature, and can
+fail the first few requests to show the retries.
 
 Nothing applies a new migration automatically: apply it before deploying the version that needs it.
 
