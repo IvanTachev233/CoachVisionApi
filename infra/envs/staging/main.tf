@@ -10,7 +10,7 @@ locals {
 
   # LiftBig's modules at a tag (ADR 0017 addendum); move both roots to a new tag together.
   modules = "git::https://github.com/IvanTachev233/LiftBig.git//infra/modules"
-  ref     = "?ref=infra-modules-v2"
+  ref     = "?ref=infra-modules-v3"
 
   apis = toset([
     "cloudresourcemanager.googleapis.com",
@@ -50,7 +50,7 @@ module "api" {
 
 # Private worker: only identities granted run.invoker elsewhere can call it.
 # max_instances becomes the Cloud Run scaling limit via module `service`'s
-# `scaling { max_instance_count = var.max_instances }` (infra-modules-v2
+# `scaling { max_instance_count = var.max_instances }` (infra-modules-v3
 # infra/modules/service/main.tf): the cap row V3a asks for is already in
 # place here, capped lower than the API's.
 module "worker" {
@@ -66,6 +66,11 @@ module "worker" {
   public                  = false
   cpu                     = "2"
   memory                  = "2Gi"
+  # One video at a time takes minutes, and up to 9 more wait their turn in the
+  # same instance (vision_worker/jobs.py): a push refused for lack of room
+  # would count as a failed attempt.
+  request_timeout_seconds = 1800
+  concurrency             = 10
 
   depends_on = [google_project_service.this]
 }
@@ -155,7 +160,7 @@ module "pipeline" {
   # assumption: Ivan to confirm
   bucket_growth_alert_bytes = 5 * 1024 * 1024 * 1024 # 5 GiB
 
-  # module.worker: module `service` at infra-modules-v2 has no name output,
+  # module.worker: module `service` at infra-modules-v3 has no name output,
   # so nothing else orders the worker's existence before the invoker grant.
   depends_on = [google_project_service.this, module.monitoring, module.worker]
 }

@@ -29,10 +29,11 @@ ENV PATH=/opt/venv/bin:$PATH \
     MPLCONFIGDIR=/tmp/matplotlib
 # Shared libraries the wheels link to and the slim image lacks: OpenCV's build with window
 # support (the lock's opencv-contrib-python, which mediapipe requires) needs libxcb, libGL and
-# GLib; MediaPipe's tasks library needs EGL and GLES, even on the CPU. Versions come from the
-# pinned Debian base.
+# GLib; MediaPipe's tasks library needs EGL and GLES, even on the CPU. ffmpeg makes the renditions
+# (Debian's build has x264 and is under the GPL: fine for a service we run, not for an image we
+# would hand out). Versions come from the pinned Debian base.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libegl1 libgl1 libgles2 libglib2.0-0t64 libxcb1 \
+    && apt-get install -y --no-install-recommends ffmpeg libegl1 libgl1 libgles2 libglib2.0-0t64 libxcb1 \
     && rm -rf /var/lib/apt/lists/*
 # An unprivileged user to run as. The files below stay owned by root, so the process can read
 # the code and the model but not change them.

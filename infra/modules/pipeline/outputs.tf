@@ -1,5 +1,5 @@
 output "bucket_names" {
-  description = "Name of each bucket, by role (uploads, clips, output)."
+  description = "Name of each bucket, by role (uploads, clips, output, models)."
   value       = { for key, bucket in google_storage_bucket.this : key => bucket.name }
 }
 

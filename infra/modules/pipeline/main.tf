@@ -37,6 +37,12 @@ locals {
       description     = "Analysis output"
       lifecycle_rules = []
     }
+    # Model files that can't come from a public address: the plate proposer (V3c). Empty until it
+    # may ship (VS3 change 7); an owner puts the file in by hand.
+    models = {
+      description     = "Pinned model files"
+      lifecycle_rules = []
+    }
   }
 
   # Deliberate exception to "additive IAM only" (LiftBig's ADR 0024),
@@ -47,7 +53,7 @@ locals {
   # project Viewer -- including the read-only plan identity
   # github-tofu-plan, usable from any same-repo pull request -- could read
   # users' videos. The authoritative policy below replaces those defaults on
-  # the three media buckets with exactly the bindings here; after apply the
+  # the four buckets with exactly the bindings here; after apply the
   # project's owners no longer read these objects by default: someone who
   # needs access for testing is named in var.test_members, which is part of
   # the policy, so an apply keeps it. Every other grant belongs here too, not in
@@ -68,10 +74,10 @@ locals {
       "roles/storage.legacyBucketOwner" = ["projectOwner:${var.project_id}"]
 
       # roles/storage.objectUser, not a narrower role: on uploads the worker
-      # reads and deletes the original; on clips/output a retried job
-      # overwrites its own earlier objects, and overwriting needs delete as
-      # well as create.
-      "roles/storage.objectUser" = ["serviceAccount:${var.worker_runtime_sa_email}"]
+      # reads and deletes the original; on clips/output it writes a job's own
+      # objects, reads them back on a retry, and deletes them when the job
+      # fails. A model file it only reads.
+      (key == "models" ? "roles/storage.objectViewer" : "roles/storage.objectUser") = ["serviceAccount:${var.worker_runtime_sa_email}"]
     })
   }
 
@@ -201,8 +207,7 @@ resource "google_cloud_run_v2_service_iam_member" "worker_invoker" {
   member   = google_service_account.invoker.member
 }
 
-# Suggested path for V3c's Pub/Sub push route; until that ships the hello
-# worker answers 404 there, which is how the DoD's poison-message check runs.
+# The worker answers 204 once a message needs no other try (vision_worker/service.py).
 resource "google_pubsub_subscription" "worker" {
   project = var.project_id
   name    = "vision-uploads-worker"
@@ -234,7 +239,7 @@ resource "google_pubsub_subscription" "worker" {
 
   dead_letter_policy {
     dead_letter_topic     = google_pubsub_topic.dead_letter.id
-    max_delivery_attempts = 5
+    max_delivery_attempts = 5 # the worker counts to it too: MAX_ATTEMPTS in vision_worker/service.py
   }
 
   # The push identity must be able to invoke the worker, and Pub/Sub must be

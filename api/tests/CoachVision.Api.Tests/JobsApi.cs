@@ -28,7 +28,13 @@ public sealed class JobsApi(string connectionString) : WebApplicationFactory<Pro
         builder.UseEnvironment("Testing");
         builder.UseSetting($"ConnectionStrings:{VisionDbOptions.ConnectionStringName}", connectionString);
         builder.UseSetting("Vision:AcceptedKeyKind", "live");
-        builder.ConfigureTestServices(services => services.Replace(ServiceDescriptor.Singleton<IMediaStore>(Media)));
+        builder.UseSetting("Vision:WorkerAudience", WorkerCalls.Audience);
+        builder.UseSetting("Vision:WorkerIdentity", WorkerCalls.Identity);
+        builder.ConfigureTestServices(services =>
+        {
+            services.Replace(ServiceDescriptor.Singleton<IMediaStore>(Media));
+            WorkerCalls.TrustTestKey(services);
+        });
     }
 
     public async Task<TestTenant> NewTenantAsync(Action<TenantLimits>? limits = null)

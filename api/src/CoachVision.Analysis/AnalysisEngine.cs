@@ -223,6 +223,26 @@ public static class AnalysisEngine
             VerificationChecks = wanted.Contains(Feature.VerificationChecks)
                 ? new VerificationChecksResult { SquatDepth = squatDepthResult }
                 : null,
+            Plate = barOrVelocityReason != ReasonCodes.PlatesNotFound && (wanted.Contains(Feature.BarPath) || wanted.Contains(Feature.Velocity))
+                // Accepted only if something asked for was measured from it: velocity can still be withheld on its own.
+                ? FirstPlate(raw, request, accepted: (wanted.Contains(Feature.BarPath) && barPathResult is BarPathAnalysed) || (wanted.Contains(Feature.Velocity) && velocityResult is VelocityAnalysed))
+                : null,
+        };
+    }
+
+    /// <summary>The circle in the first frame that has one. Called only when enough frames do.</summary>
+    private static DetectedPlate FirstPlate(RawOutputDocument raw, AnalysisRequest request, bool accepted)
+    {
+        var frame = raw.Frames.First(f => f.Bar is not null);
+        var pxScale = (double)request.PlaybackWidth / raw.Video.Width;
+        return new DetectedPlate
+        {
+            Accepted = accepted,
+            T = frame.T,
+            // Held to the picture, as the bar path's drawing coordinates are.
+            Px = Math.Clamp(frame.Bar!.X * pxScale, 0, request.PlaybackWidth),
+            Py = Math.Clamp(frame.Bar.Y * request.PlaybackHeight / raw.Video.Height, 0, request.PlaybackHeight),
+            RadiusPx = frame.Bar.RadiusPx * pxScale,
         };
     }
 

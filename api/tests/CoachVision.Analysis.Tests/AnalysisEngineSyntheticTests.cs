@@ -301,6 +301,9 @@ public sealed class AnalysisEngineSyntheticTests
         Assert.Equal(4, repCount.Count);
         var velocity = Assert.IsAssignableFrom<IUnanalysable>(results.Velocity);
         Assert.Equal(ReasonCodes.PlatesNotFound, velocity.Reason);
+        // Nothing asked for was measured from the plate; the bar path, had it been, would have been.
+        Assert.False(results.Plate!.Accepted);
+        Assert.True(AnalysisEngine.Analyze(raw, SyntheticClipBuilder.SquatRequest([Feature.Velocity, Feature.BarPath])).Plate!.Accepted);
     }
 
     [Fact]
@@ -383,5 +386,55 @@ public sealed class AnalysisEngineSyntheticTests
         Assert.Equal((double)request.PlaybackWidth, offRightSample.Px);
         // Metres (the measured, not the drawn, coordinate) stay unclamped.
         Assert.NotEqual(0, offLeftSample.X);
+    }
+
+    [Fact]
+    public void The_plate_is_shown_where_it_was_first_plausible_in_playback_pixels()
+    {
+        // The first frames' circles are far too small to be the plate, and the playback is half the size.
+        var raw = SyntheticClipBuilder.Build(
+            frameCount: 300,
+            shoulderYOf: SyntheticClipBuilder.Reps(count: 4, repSeconds: 2.5, amplitudePx: 250),
+            radiusOf: t => t < 0.09 ? 20 : SyntheticClipBuilder.PlateRadiusPx);
+        var request = SyntheticClipBuilder.SquatRequest([Feature.Velocity], playbackWidth: 540, playbackHeight: 960);
+
+        var plate = AnalysisEngine.Analyze(raw, request).Plate;
+
+        Assert.NotNull(plate);
+        Assert.True(plate.Accepted);
+        Assert.Equal(3 / SyntheticClipBuilder.FrameRate, plate.T, 6);
+        Assert.Equal(200, plate.Px, 6);
+        Assert.Equal(raw.Frames[3].Bar!.Y / 2, plate.Py, 6);
+        Assert.Equal(SyntheticClipBuilder.PlateRadiusPx / 2, plate.RadiusPx, 6);
+    }
+
+    [Fact]
+    public void A_plate_that_does_not_move_with_the_lifter_is_shown_but_not_accepted()
+    {
+        var raw = SyntheticClipBuilder.Build(
+            frameCount: 300,
+            shoulderYOf: SyntheticClipBuilder.Reps(count: 4, repSeconds: 2.5, amplitudePx: 250),
+            barYOf: _ => 500);
+
+        var results = AnalysisEngine.Analyze(raw, SyntheticClipBuilder.SquatRequest([Feature.BarPath]));
+
+        Assert.Equal(ReasonCodes.BarTrackMismatch, Assert.IsAssignableFrom<IUnanalysable>(results.BarPath).Reason);
+        Assert.NotNull(results.Plate);
+        Assert.False(results.Plate.Accepted);
+    }
+
+    [Theory]
+    [InlineData(false, Lift.Squat, Feature.Velocity)]
+    [InlineData(true, Lift.Deadlift, Feature.Velocity)]
+    [InlineData(true, Lift.Squat, Feature.RepCount)]
+    public void No_plate_is_given_when_none_was_found_or_it_was_not_looked_at(bool hasPlate, Lift lift, Feature feature)
+    {
+        var raw = SyntheticClipBuilder.Build(
+            frameCount: 300,
+            shoulderYOf: SyntheticClipBuilder.Reps(count: 4, repSeconds: 2.5, amplitudePx: 250),
+            includeBar: hasPlate);
+        var request = new AnalysisRequest { Lift = lift, Features = [feature], PlateDiameterMm = 450, PlaybackWidth = 1080, PlaybackHeight = 1920 };
+
+        Assert.Null(AnalysisEngine.Analyze(raw, request).Plate);
     }
 }

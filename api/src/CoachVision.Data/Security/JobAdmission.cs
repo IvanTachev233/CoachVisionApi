@@ -96,7 +96,7 @@ public sealed record ClipLengthCheckResult(ClipLengthOutcome Outcome, ClipLength
 /// <summary>
 /// Whether an uploaded clip's measured duration is within its tenant's limit. Pure (no database
 /// access): the duration is only known once the worker has read it, after upload, so this is
-/// meant to be called from that completion path, not from job creation.
+/// called when the worker reports it, not from job creation.
 /// </summary>
 public static class ClipLength
 {

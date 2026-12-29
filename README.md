@@ -4,8 +4,8 @@ Video analysis for strength training: a client uploads a clip of a lift and gets
 
 | Folder | Contents |
 | --- | --- |
-| `contracts/` | The public API (OpenAPI) and the worker's raw-output schema. See `contracts/README.md`. |
-| `worker/` | Python video worker: `vision_worker/` turns one clip into raw per-frame detections. `api.py` and `kinematics_engine.py` are the old proof of concept, which no longer runs (it needs MediaPipe's removed legacy API). |
+| `contracts/` | The public API (OpenAPI), the worker's raw-output schema and its calls to the API. See `contracts/README.md`. |
+| `worker/` | Python video worker: `vision_worker/` turns one clip into raw per-frame detections, and as a service each upload into a stored copy and its results. `api.py` and `kinematics_engine.py` are the old proof of concept, which no longer runs (it needs MediaPipe's removed legacy API). |
 | `api/` | The API service: ASP.NET Core on .NET 10 (LTS). `/health` and JSON logs, tenant isolation, and tenant API key authentication with per-tenant limits. |
 | `infra/` | Google Cloud for Vision, managed with OpenTofu, and the deploy script. See `infra/README.md`. |
 | `.github/` | CI and deploys (`workflows/ci.yml`), Dependabot. |
@@ -77,10 +77,22 @@ deployed API:
 | `ConnectionStrings:VisionDb` | The database, as `vision_api_runtime` |
 | `Vision:AcceptedKeyKind` | `live` or `test`, see below |
 | `Vision:UploadsBucket`, `Vision:ClipsBucket` | Where originals are uploaded and stored videos are read |
+| `Vision:WorkerAudience`, `Vision:WorkerIdentity` | Who may report on videos, see below; with either unset, nobody |
 
 URLs are signed through Google's IAM API as the service's own identity. Where that isn't possible,
 such as on a developer's machine, creating a job answers `503`; the tests use a fake store.
-`api/scripts/check_uploads.py` checks a deployed API against the real bucket.
+`api/scripts/check_uploads.py` checks a deployed API against the real bucket, and
+`api/scripts/check_clip.py` sends one clip through all of a deployed Vision.
+
+### From upload to results
+
+The worker reports to the API over `/internal/worker/` (`contracts/internal/worker-api/v1.json`),
+which is not part of the public contract. It signs in with a Google ID token: the API lets in only
+the identity in `Vision:WorkerIdentity`, with a token made for `Vision:WorkerAudience`, the API's
+own URL. Each of the three calls (`arrived`, `processing`, `outcome`) names the upload and is
+answered with where its job stands, so all of them can be repeated: only one outcome changes the
+job, and its results and usage are written in the same transaction. A job the worker went silent
+on for 3 hours is failed as `processing_error` when a job is next created or read.
 
 Nothing applies a new migration automatically: apply it before deploying the version that needs it.
 
@@ -116,7 +128,8 @@ change them beyond a direct update through the migrator connection.
 `CoachVision.Analysis` (`api/src/CoachVision.Analysis`) turns one worker raw output
 (`contracts/internal/raw-output/v1.json`) into the public results
 (`contracts/openapi/vision-v1.yaml`: `Results`): rep count, bar velocity, bar path and the squat
-depth check. It has no database or web dependency and is not yet called from `CoachVision.Api`.
+depth check. It has no database or web dependency; `CoachVision.Api` calls it when the worker sends
+a raw output.
 
 Reps are counted twice, independently: from the shoulders (works even without a visible plate)
 and from the bar. If the two counts disagree, the bar is not used for anything on that clip
@@ -200,7 +213,7 @@ infra/ci/build-image.sh api
 infra/ci/build-image.sh worker
 ```
 
-Each builds the image and checks that it starts and answers `/health`, as CI does. The worker image holds the Full pose model, downloaded at build time and checked against the SHA-256 pinned in `vision_worker/models.py`; it runs `python -m vision_worker.service`, which loads that model before `/health` answers. It has no plate proposer yet (V3c), so analyses in the image need `--finder shoulders`, `--mark` or a proposer from outside (as the timing run below).
+Each builds the image and checks that it starts and answers `/health`, as CI does. The worker image holds the Full pose model, downloaded at build time and checked against the SHA-256 pinned in `vision_worker/models.py`; it runs `python -m vision_worker.service`, which loads that model before `/health` answers. It has no plate proposer: that ships only once the terms of its training data (Objects365) have been read. Until then the service finds plates from the shoulders, and other analyses in the image need `--finder shoulders`, `--mark` or a proposer from outside (as the timing run below).
 
 ## CI and deploys
 
@@ -211,6 +224,29 @@ Each builds the image and checks that it starts and answers `/health`, as CI doe
 - A merge to `production` deploys the digests staging ran for the same `api/` and `worker/` content to production, after the `production` environment's required reviewer approves. Nothing is built for production.
 
 GitHub variables: `BUILD_WIF_PROVIDER` and `BUILD_SA` in the repository (the `github-builder` identity in production), `WIF_PROVIDER`, `DEPLOY_SA` and `GCP_PROJECT_ID` in each environment (its `github-deployer`). `infra/deploy.sh` is what both deploy jobs run.
+
+## The worker's service
+
+`POST /pubsub/uploads` takes one message per uploaded video from the queue (`infra/README.md`). For each, `vision_worker/jobs.py`:
+
+1. tells the API the video arrived, and is told whether there is anything to do;
+2. makes the rendition with ffmpeg (`vision_worker/transcode.py`): H.264 in MP4, at most 1080 pixels on the short side and 60 frames a second, each frame at its own time, sound kept, location and every other tag left out;
+3. stores the rendition, then deletes the original;
+4. analyses the rendition, so that results and playback share one picture and one timeline;
+5. stores the raw output and sends it to the API.
+
+A message that comes again goes on from what is already stored, and does nothing once the job is over. A file that can't be decoded fails its job at once (`video_unreadable`); any other error is tried again by the queue, and the fifth try fails the job (`processing_error`) and leaves the message as a dead letter. Transcoding that takes over 5 minutes fails the job at once. A failed job keeps its rendition if there is one, since that may be the user's only copy; its original and raw output are deleted. If the worker was killed before it could do that, the original goes after 7 days and the raw output stays until the job is deleted. One video is worked on at a time per instance; others wait their turn, up to 9 minutes per try, so a backlog of more than about 45 minutes per instance fails jobs.
+
+Settings, which `infra/deploy.sh` gives the deployed worker; without the first four the service starts and refuses messages:
+
+| Setting | What |
+| --- | --- |
+| `VISION_API_URL` | The API's own URL; the worker's token is made for it |
+| `VISION_UPLOADS_BUCKET`, `VISION_CLIPS_BUCKET`, `VISION_OUTPUT_BUCKET` | Originals, renditions, raw outputs |
+| `VISION_PLATE_FINDER` | `shoulders` (default) or `proposals`, which needs the plate proposer's file |
+| `VISION_MODELS_BUCKET` | Where that file is fetched from at start, and checked against its pin, when it isn't in the models folder |
+
+HDR colours are not converted, so an HDR video's rendition can look pale.
 
 ## Analysis time on 2 vCPU
 

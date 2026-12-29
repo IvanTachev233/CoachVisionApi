@@ -16,9 +16,14 @@
   <ItemGroup>
     <!-- The public contract, which the endpoint tests check every response against. -->
     <None Include="..\..\..\contracts\openapi\vision-v1.yaml" Link="vision-v1.yaml" CopyToOutputDirectory="PreserveNewest" />
+    <!-- What the worker sends and is answered; the worker's tests check the same files against the schema. -->
+    <None Include="..\..\..\contracts\internal\worker-api\examples\*.json" LinkBase="worker-api" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Raw outputs made in code, as the analysis tests use them. -->
+    <Compile Include="..\CoachVision.Analysis.Tests\SyntheticClipBuilder.cs" Link="SyntheticClipBuilder.cs" />
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\CoachVision.Analysis\CoachVision.Analysis.csproj" />
     <ProjectReference Include="..\..\src\CoachVision.Api\CoachVision.Api.csproj" />
     <ProjectReference Include="..\..\src\CoachVision.Data\CoachVision.Data.csproj" />
     <ProjectReference Include="..\CoachVision.TestSupport\CoachVision.TestSupport.csproj" />

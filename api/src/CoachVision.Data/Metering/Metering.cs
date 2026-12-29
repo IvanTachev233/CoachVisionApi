@@ -4,8 +4,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CoachVision.Data.Metering;
 
 /// <summary>
-/// Records what a job used, for a later task's job-completion code to call (nothing calls this in
-/// production yet). Vocabulary matches <c>CoachVision.Analysis</c>'s own outcome discriminator
+/// Records what a job used, when it completes. Vocabulary matches <c>CoachVision.Analysis</c>'s own outcome discriminator
 /// (<see cref="AnalysedOutcome"/>, <see cref="UnanalysableOutcome"/>) rather than inventing a
 /// second one.
 /// </summary>

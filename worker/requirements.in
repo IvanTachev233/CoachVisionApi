@@ -1,9 +1,12 @@
 # Direct dependencies of the worker. README.md has the command that locks them.
 fastapi
+google-auth
+google-cloud-storage
 mediapipe
 numpy
 onnxruntime
 opencv-contrib-python
 pydantic
+requests
 scipy
 uvicorn

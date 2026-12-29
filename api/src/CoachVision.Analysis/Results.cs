@@ -178,4 +178,24 @@ public sealed record AnalysisResults
     [JsonPropertyName("verification_checks")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public VerificationChecksResult? VerificationChecks { get; init; }
+
+    /// <summary>
+    /// The plate `bar_path` and `velocity` went by; null when none was found, for a lift that isn't
+    /// analysed, and when neither was asked for. Not one of the contract's `results`: a job returns
+    /// it beside them, as `plateSource`, `plateAccepted` and `plateCircle`.
+    /// </summary>
+    [JsonIgnore]
+    public DetectedPlate? Plate { get; init; }
+}
+
+/// <summary>Where the plate was first found, in the playback video's pixels and seconds.</summary>
+public sealed record DetectedPlate
+{
+    /// <summary>Whether `bar_path` and `velocity` were measured from it (contract: `plateAccepted`).</summary>
+    public required bool Accepted { get; init; }
+
+    public required double T { get; init; }
+    public required double Px { get; init; }
+    public required double Py { get; init; }
+    public required double RadiusPx { get; init; }
 }

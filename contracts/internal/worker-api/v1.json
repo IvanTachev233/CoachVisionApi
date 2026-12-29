@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vision.invalid/internal/worker-api/v1.json",
+  "title": "What the worker and the API say to each other, v1",
+  "description": "The worker calls the API three times per video: POST /internal/worker/arrived, /processing and /outcome, with a Google ID token of its own runtime identity. Each answer is 200 with an Instruction. Any other status is an error, and the worker's message is tried again. Internal to Vision.",
+  "oneOf": [
+    { "$ref": "#/$defs/Arrived" },
+    { "$ref": "#/$defs/Processing" },
+    { "$ref": "#/$defs/Analysed" },
+    { "$ref": "#/$defs/Failed" },
+    { "$ref": "#/$defs/Instruction" }
+  ],
+  "$defs": {
+    "ObjectName": {
+      "description": "An object's name in the uploads bucket, exactly as Cloud Storage reported it. It is what names the job in every call.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024
+    },
+    "Arrived": {
+      "description": "Body of /arrived: the upload is there. A waiting job becomes `queued`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["object"],
+      "properties": { "object": { "$ref": "#/$defs/ObjectName" } }
+    },
+    "Processing": {
+      "description": "Body of /processing: the video was read. The job becomes `processing`, or fails when the video is longer than its tenant's limit.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["object", "video"],
+      "properties": {
+        "object": { "$ref": "#/$defs/ObjectName" },
+        "video": {
+          "description": "What the uploaded file declares; the size is upright. The public contract's VideoInfo.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["durationS", "frameRate", "width", "height"],
+          "properties": {
+            "durationS": { "type": "number", "exclusiveMinimum": 0 },
+            "frameRate": { "type": "number", "exclusiveMinimum": 0 },
+            "width": { "type": "integer", "minimum": 1 },
+            "height": { "type": "integer", "minimum": 1 }
+          }
+        }
+      }
+    },
+    "Analysed": {
+      "description": "Body of /outcome when the video was analysed. The raw output is of the rendition, so its size and times are the playback's.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["object", "rawOutput"],
+      "properties": {
+        "object": { "$ref": "#/$defs/ObjectName" },
+        "rawOutput": {
+          "description": "A document of raw-output/v1.json.",
+          "type": "object"
+        }
+      }
+    },
+    "Failed": {
+      "description": "Body of /outcome when there will be no result.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["object", "failure"],
+      "properties": {
+        "object": { "$ref": "#/$defs/ObjectName" },
+        "failure": {
+          "description": "`video_unreadable`: the file can't be decoded, and never will be. `processing_error`: every attempt went wrong.",
+          "enum": ["video_unreadable", "processing_error"]
+        }
+      }
+    },
+    "Instruction": {
+      "description": "What the worker does next. `analyse`: carry on. `done`: the job is completed; delete the original. `discard`: the job has failed; delete the original and the raw output, and keep the rendition if there is one. `unknown`: no such job; leave the object to the bucket's own 7-day rule, unless this worker was just working on it: then the job was deleted meanwhile, and everything stored for it goes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action"],
+      "properties": {
+        "action": { "enum": ["analyse", "done", "discard", "unknown"] },
+        "job": {
+          "description": "Present unless `action` is `unknown`.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "lift", "renditionObject", "rawOutputObject", "maxClipLengthSeconds"],
+          "properties": {
+            "id": { "type": "string", "pattern": "^job_[0-9A-HJKMNP-TV-Z]{26}$" },
+            "lift": { "enum": ["squat", "bench_press", "deadlift", "overhead_press", "other"] },
+            "renditionObject": { "description": "In the clips bucket.", "type": "string" },
+            "rawOutputObject": { "description": "In the output bucket.", "type": "string" },
+            "maxClipLengthSeconds": { "type": "integer", "minimum": 1 }
+          }
+        }
+      },
+      "if": { "properties": { "action": { "const": "unknown" } } },
+      "then": { "not": { "required": ["job"] } },
+      "else": { "required": ["job"] }
+    }
+  }
+}

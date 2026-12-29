@@ -57,7 +57,7 @@ builder.Services.AddSingleton(serviceProvider =>
 builder.Services
     .AddAuthentication(ApiKeyAuthenticationHandler.SchemeName)
     .AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(ApiKeyAuthenticationHandler.SchemeName, _ => { });
-builder.Services.AddAuthorization();
+builder.Services.AddWorkerAuthentication();
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -71,6 +71,7 @@ builder.Services.AddRateLimiter(options =>
 builder.Services.AddSingleton<IMediaStore, GcsMediaStore>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<JobsEndpoint>();
+builder.Services.AddScoped<WorkerEndpoint>();
 
 var app = builder.Build();
 
@@ -94,6 +95,9 @@ var v1 = app.MapGroup("/v1").RequireAuthorization();
 
 JobsEndpoint.Map(v1);
 LabelsEndpoint.Map(v1);
+
+// The worker's side door, not part of the public contract (contracts/internal/worker-api).
+WorkerEndpoint.Map(app);
 
 // An optional, generic hook: a test host registers an Action<IEndpointRouteBuilder> singleton to
 // map its own routes onto this group; nothing here depends on, or even names, what those routes

@@ -8,9 +8,14 @@
 
   <ItemGroup>
     <PackageReference Include="Google.Cloud.Storage.V1" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <!-- Not used here: JwtBearer 10.0.15 brings 10.0.2, which has a known vulnerability
+         (GHSA-jhxf-6qff-p2jg). Remove once JwtBearer brings a later one by itself. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\CoachVision.Analysis\CoachVision.Analysis.csproj" />
     <ProjectReference Include="..\CoachVision.Data\CoachVision.Data.csproj" />
   </ItemGroup>
 

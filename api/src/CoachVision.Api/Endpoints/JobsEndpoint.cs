@@ -110,6 +110,7 @@ public sealed class JobsEndpoint(VisionDbContext db, IMediaStore media, TimeProv
         await using var transaction = await db.BeginTenantScopeAsync(tenantId, cancellationToken);
         await JobStore.LockCreationAsync(db, tenantId, cancellationToken);
         await JobStore.ExpireOverdueUploadsAsync(db, now, cancellationToken);
+        await JobStore.FailStalledAsync(db, now, cancellationToken);
 
         if (key is not null)
         {
@@ -218,6 +219,7 @@ public sealed class JobsEndpoint(VisionDbContext db, IMediaStore media, TimeProv
         await using (var transaction = await db.BeginTenantScopeAsync(tenantId, cancellationToken))
         {
             await JobStore.ExpireOverdueUploadsAsync(db, now.UtcDateTime, cancellationToken);
+            await JobStore.FailStalledAsync(db, now.UtcDateTime, cancellationToken);
 
             // Row security shows only the tenant's own jobs, so another tenant's job, an unknown
             // one and a malformed id are the same to this query, and to the client.

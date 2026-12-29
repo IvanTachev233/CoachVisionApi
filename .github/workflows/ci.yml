@@ -52,7 +52,7 @@ jobs:
             changed=$(git diff --name-only "$base...$head")
             # The API's tests read the OpenAPI file in contracts/.
             grep -qE '^(api/|contracts/|infra/deploy\.sh$|infra/ci/|\.github/workflows/ci\.yml$)' <<<"$changed" || api=false
-            # The worker's tests read the raw-output schema in contracts/.
+            # The worker's tests read the internal schemas in contracts/.
             grep -qE '^(worker/|contracts/|infra/deploy\.sh$|infra/ci/|\.github/workflows/ci\.yml$)' <<<"$changed" || worker=false
             grep -qE '^(infra/|\.github/workflows/ci\.yml$)' <<<"$changed" || infra=false
           fi
@@ -144,7 +144,7 @@ jobs:
           cache: pip
           cache-dependency-path: worker/requirements*.txt
       # The libraries OpenCV and MediaPipe link to, as in worker/Dockerfile (the runner image
-      # doesn't promise them), and ffmpeg for vision_eval.strip's tests, which skip without it.
+      # doesn't promise them), and ffmpeg, which makes the renditions.
       - name: System libraries
         run: |
           sudo apt-get update
@@ -230,14 +230,15 @@ jobs:
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
       # Both services every time, so a successful staging deployment of a commit means that
       # commit's api/ and worker/ both ran there (what release checks).
-      - name: Deploy the worker by digest
-        env:
-          IMAGE: ${{ needs.build.outputs.worker }}
-        run: infra/deploy.sh --service vision-worker --project "$GCP_PROJECT_ID" --image "$IMAGE"
+      # The API first: the worker calls it.
       - name: Deploy the API by digest
         env:
           IMAGE: ${{ needs.build.outputs.api }}
         run: infra/deploy.sh --service vision-api --project "$GCP_PROJECT_ID" --image "$IMAGE"
+      - name: Deploy the worker by digest
+        env:
+          IMAGE: ${{ needs.build.outputs.worker }}
+        run: infra/deploy.sh --service vision-worker --project "$GCP_PROJECT_ID" --image "$IMAGE"
       - name: Smoke check
         run: infra/ci/smoke-deployed.sh "$GCP_PROJECT_ID"
 
@@ -315,7 +316,7 @@ jobs:
           digest_of() {
             gcloud artifacts docker images describe "$1" --format='value(image_summary.digest)'
           }
-          for pair in "worker:$WORKER_TREE:vision-worker" "api:$API_TREE:vision-api"; do
+          for pair in "api:$API_TREE:vision-api" "worker:$WORKER_TREE:vision-worker"; do
             IFS=: read -r component tree service <<<"$pair"
             digest=$(digest_of "$REGISTRY/$component:tree-$tree")
             [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "No image for $component tree-$tree: '$digest'" >&2; exit 1; }
