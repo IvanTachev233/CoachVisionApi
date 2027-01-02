@@ -185,7 +185,7 @@ jobs:
         if: github.event_name == 'pull_request' && needs.changes.outputs.worker == 'true'
         run: infra/ci/build-image.sh worker
       - if: github.event_name != 'pull_request'
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           # github-builder: Artifact Registry Writer on the vision repo, nothing else
           workload_identity_provider: ${{ vars.BUILD_WIF_PROVIDER }}
@@ -222,7 +222,7 @@ jobs:
       GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: ${{ vars.WIF_PROVIDER }}
           service_account: ${{ vars.DEPLOY_SA }}
@@ -304,7 +304,7 @@ jobs:
       WORKER_TREE: ${{ needs.release.outputs.worker-tree }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: ${{ vars.WIF_PROVIDER }}
           service_account: ${{ vars.DEPLOY_SA }}
@@ -353,7 +353,7 @@ jobs:
           tofu_version: ${{ env.TOFU_VERSION }}
           tofu_wrapper: false # the wrapper would log tofu's output and expose it as step outputs
       - run: tofu fmt -check -recursive infra
-      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: ${{ vars.TOFU_PLAN_WIF_PROVIDER_STAGING }}
           service_account: ${{ vars.TOFU_PLAN_SA_STAGING }}
@@ -369,7 +369,7 @@ jobs:
         run: |
           : "${TF_VAR_alert_email:?Set the repository secret ALERT_EMAIL}"
           infra/ci/tofu-plan.sh staging coachvision-staging-tfstate
-      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: ${{ vars.TOFU_PLAN_WIF_PROVIDER_PRODUCTION }}
           service_account: ${{ vars.TOFU_PLAN_SA_PRODUCTION }}
@@ -428,7 +428,7 @@ jobs:
         with:
           tofu_version: ${{ env.TOFU_VERSION }}
           tofu_wrapper: false
-      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: ${{ vars.TOFU_WIF_PROVIDER }}
           service_account: ${{ vars.TOFU_SA }}
@@ -462,7 +462,7 @@ jobs:
         with:
           tofu_version: ${{ env.TOFU_VERSION }}
           tofu_wrapper: false
-      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: ${{ vars.TOFU_WIF_PROVIDER }}
           service_account: ${{ vars.TOFU_SA }}
